@@ -554,6 +554,19 @@ body {
 .cg-dia-t{font-size:16px;font-weight:700;color:var(--mo);margin-bottom:6px}
 .cg-barra{height:8px;border-radius:6px;background:var(--line);overflow:hidden;margin:8px 0 4px}
 .cg-barra span{display:block;height:100%;border-radius:6px}
+.cg-nums .cg-num{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.cg-num-n{flex:1;font-size:14px;font-weight:600;line-height:1.3}
+.cg-step{display:flex;align-items:center;gap:6px;flex:none}
+.cg .cg-step button{width:38px;height:38px;flex:0 0 38px;padding:0;margin:0;border-radius:50%;border:1px solid var(--line);background:var(--mo3);color:var(--mo);font-size:20px;font-weight:700;cursor:pointer;font-family:inherit;line-height:1}
+.cg-step button:disabled,.cg-step input:disabled{opacity:.5;cursor:default}
+.cg .cg-step input{width:56px !important;min-width:0;flex:0 0 56px;padding:0 !important;margin:0 !important;height:38px;text-align:center;font-size:16px;font-weight:700;border:1px solid var(--line);border-radius:10px;background:var(--bg2);color:var(--fg);font-family:inherit}
+.cg-ok{color:var(--ok);font-weight:600}
+.cg-falta{color:#C0504D;font-weight:600}
+.cg-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
+.cg-kpi{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r2);padding:12px 14px}
+.cg-kpi-v{font-size:26px;font-weight:700;color:var(--mo);line-height:1.2;margin-top:2px}
+.cg-kpi-v small{font-size:13px;color:var(--fg3);font-weight:500}
+.cg-per-t{flex:1;text-align:center;font-weight:700;font-size:14px;color:var(--mo)}
 .cg-mini{font-size:11.5px;color:var(--fg3)}
 .cg-lbl{display:block;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--fg3);margin-bottom:2px}
 .cg-linea{font-size:13.5px;margin-top:9px}
@@ -1777,7 +1790,7 @@ var inscrita = false; // true solo si la mentora creó su ficha en la mentoría
 // plan   = el archivo .json que sube la mentora (proyecto, etapas, dias, actividades, decisiones, condiciones)
 // avance = lo que registra la alumna: { hechas:{clave:true}, dias:{fecha:{estado,avance,costo,descubri,necesito}}, condiciones:[], decisiones:[] }
 var CG = (function () {
-  var S = { el: null, plan: null, av: null, edit: false, cb: null, tab: 'mapa', fecha: null, form: null, semanas: {}, pe: false, cbp: null, modo: false, fAct: null, fEt: null, fDia: false };
+  var S = { el: null, plan: null, av: null, edit: false, cb: null, tab: 'mapa', fecha: null, form: null, semanas: {}, pe: false, cbp: null, modo: false, fAct: null, fEt: null, fDia: false, iPer: 'semana', iRef: null };
   var COLORES = ['#4B168E', '#A0740F', '#7C4DBC', '#C9932E', '#1E88E5', '#00897B', '#AD1457', '#5E35B1', '#6D4C41', '#2E7D32', '#546E7A'];
   var NIVELES = { compromiso: 'Compromiso', meta: 'Meta', ritmo: 'Si el ritmo lo permite' };
   var EST_ETAPA = { sin: 'Sin actividades', pendiente: '⬜ Pendiente', curso: '🟡 En curso', ajustar: '🔵 Por ajustar', completada: '🟢 Completada' };
@@ -1876,6 +1889,154 @@ var CG = (function () {
   }
 
 
+  // ── Indicadores (metas diarias que la alumna anota y se suman solas) ──
+  // plan.indicadores = [{ id, nombre, meta, unidad, desde, hasta }]; una actividad puede llevar indicador: id
+  // avance.cantidades = { 'AAAA-MM-DD': { id: número } }
+  var PER = { hoy: 'Hoy', semana: 'Semana', mes: 'Mes', todo: 'Todo el plan' };
+  function inds() { return Array.isArray(S.plan.indicadores) ? S.plan.indicadores.filter(function (x) { return x && x.id; }) : []; }
+  function conMeta(i) { return Number(i.meta) > 0; }
+  function indAplica(ind, f) {
+    if (ind.desde && f < ind.desde) return false;
+    if (ind.hasta && f > ind.hasta) return false;
+    var l = actsDe(f);
+    if (!l.length) return false;
+    if (todas().some(function (a) { return a.indicador === ind.id; })) return l.some(function (a) { return a.indicador === ind.id; });
+    return true;
+  }
+  function indsDe(f) { return inds().filter(function (i) { return indAplica(i, f); }); }
+  function cant(f, id) { var c = S.av.cantidades && S.av.cantidades[f]; return c && c[id] != null && c[id] !== '' ? (Number(c[id]) || 0) : null; }
+  function fechasPlan() { var o = {}; acts().forEach(function (a) { o[dia(a)] = 1; }); return Object.keys(o).sort(); }
+  function cumpleDia(f) { var ms = indsDe(f).filter(conMeta); if (!ms.length) return null; return ms.every(function (i) { return (cant(f, i.id) || 0) >= Number(i.meta); }); }
+  function pctDe(a, b) { return b ? Math.round(a / b * 100) : 0; }
+  function rango(per, ref) {
+    var fs = fechasPlan();
+    if (per === 'hoy') return [ref, ref];
+    if (per === 'semana') { var l = lunes(ref), d = fecha(l); d.setDate(d.getDate() + 6); return [l, iso(d)]; }
+    if (per === 'mes') { var x = fecha(ref), a = new Date(x.getFullYear(), x.getMonth(), 1), b = new Date(x.getFullYear(), x.getMonth() + 1, 0); return [iso(a), iso(b)]; }
+    return [fs[0] || ref, fs[fs.length - 1] || ref];
+  }
+  function calc(ini, fin) {
+    var h = hoy(), r = { dias: [], futuros: 0, ind: {}, tot: 0, hechas: 0, completos: 0, conMeta: 0, cumplidos: 0 };
+    inds().forEach(function (i) { r.ind[i.id] = { hecho: 0, meta: 0, dias: 0, ok: 0 }; });
+    fechasPlan().forEach(function (f) {
+      if (f < ini || f > fin) return;
+      if (f > h) { if (indsDe(f).length) r.futuros++; return; }
+      var l = actsDe(f), n = l.filter(hecha).length;
+      r.tot += l.length; r.hechas += n; if (l.length && n === l.length) r.completos++;
+      indsDe(f).forEach(function (i) {
+        var x = r.ind[i.id], v = cant(f, i.id) || 0;
+        x.hecho += v; x.dias++;
+        if (conMeta(i)) { x.meta += Number(i.meta); if (v >= Number(i.meta)) x.ok++; }
+      });
+      var c = cumpleDia(f);
+      if (c !== null && (c || f < h)) { r.conMeta++; if (c) r.cumplidos++; }
+      r.dias.push(f);
+    });
+    return r;
+  }
+  function racha() {
+    var h = hoy(), fs = fechasPlan().filter(function (f) { return f <= h && cumpleDia(f) !== null; }).reverse(), n = 0;
+    for (var k = 0; k < fs.length; k++) {
+      var c = cumpleDia(fs[k]);
+      if (c) n++; else if (k === 0 && fs[k] === h) continue; else break;
+    }
+    return n;
+  }
+  function etiquetaPer(per, ini, fin) {
+    if (per === 'hoy') return larga(ini);
+    if (per === 'mes') { var t = fecha(ini).toLocaleDateString('es', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); }
+    return 'Del ' + corta(ini) + ' al ' + corta(fin);
+  }
+  function metaAct(x, f) {
+    if (!x.indicador) return '';
+    var i = inds().find(function (z) { return z.id === x.indicador; });
+    if (!i || !conMeta(i)) return '';
+    var v = cant(f, i.id);
+    return ' · 🎯 meta ' + i.meta + (v !== null ? ' · llevas ' + v : '');
+  }
+  function bloqueNums(f) {
+    var l = indsDe(f);
+    if (!l.length) return '';
+    var fut = f > hoy(), ro = (!S.edit || fut) ? ' disabled' : '';
+    var h = '<div class="cg-form cg-nums"><div class="cg-form-t">📊 Mis números de hoy</div>' +
+      '<div class="cg-mini" style="margin-bottom:6px">' + (fut ? 'Este día todavía no llega: aquí anotarás cuántas hiciste.' : S.edit ? 'Anota cuántas hiciste. Tus indicadores se calculan solos.' : 'Lo que anotó la alumna este día.') + '</div>';
+    l.forEach(function (i) {
+      var v = cant(f, i.id), m = Number(i.meta) || 0, est = '';
+      if (m) est = v === null ? '<span class="cg-mini">Meta: ' + m + '</span>' : v >= m ? '<span class="cg-ok">✓ Meta cumplida (' + v + '/' + m + ')</span>' : '<span class="cg-falta">' + v + ' de ' + m + ' · te faltan ' + (m - v) + '</span>';
+      else est = '<span class="cg-mini">Sin meta · solo se cuenta</span>';
+      h += '<div class="cg-num"><div class="cg-num-n">' + esc(i.nombre) + '<div style="font-weight:400;margin-top:2px">' + est + '</div></div>' +
+        '<div class="cg-step"><button' + ro + ' data-i="' + esc(i.id) + '" onclick="CG.num(this.dataset.i,-1)">−</button>' +
+        '<input type="number" inputmode="numeric" min="0"' + ro + ' value="' + (v === null ? '' : v) + '" placeholder="0" data-i="' + esc(i.id) + '" onchange="CG.numSet(this.dataset.i,this.value)">' +
+        '<button' + ro + ' data-i="' + esc(i.id) + '" onclick="CG.num(this.dataset.i,1)">+</button></div></div>';
+    });
+    return h + '</div>';
+  }
+  function kpi(t, v, sub, pct, c) {
+    return '<div class="cg-kpi"><span class="cg-lbl">' + esc(t) + '</span><div class="cg-kpi-v">' + v + '</div>' +
+      (pct !== null ? barra(Math.min(100, pct), c || 'var(--mo)') : '') + '<div class="cg-mini">' + sub + '</div></div>';
+  }
+  function filaInd(f, ls) {
+    var l = actsDe(f), n = l.filter(hecha).length, c = cumpleDia(f);
+    return '<tr onclick="CG.irA(\'' + f + '\')"><td class="cg-td1"><b>' + corta(f) + '</b></td><td class="cg-td1">' + DIAS[fecha(f).getDay()] + '</td>' +
+      ls.map(function (i) {
+        if (!indAplica(i, f)) return '<td data-l="' + esc(i.nombre) + '">—</td>';
+        var v = cant(f, i.id), m = Number(i.meta) || 0;
+        var cls = !m ? '' : (v || 0) >= m ? 'cg-ok' : 'cg-falta';
+        return '<td data-l="' + esc(i.nombre) + '"><span class="' + cls + '">' + (v === null ? 0 : v) + (m ? ' / ' + m : '') + '</span></td>';
+      }).join('') +
+      '<td data-l="Actividades">' + n + ' / ' + l.length + ' · ' + pctDe(n, l.length) + '%</td>' +
+      '<td data-l="Lo que no se negocia">' + (c === null ? '—' : c ? '<span class="cg-ok">✓ Cumplido</span>' : f === hoy() ? '<span class="cg-mini">En curso</span>' : '<span class="cg-falta">No cumplido</span>') + '</td></tr>';
+  }
+  function vInd() {
+    var ls = inds(), per = S.iPer || 'semana', ref = S.iRef || hoy(), rg = rango(per, ref), r = calc(rg[0], rg[1]);
+    var h = '<div class="cg-tabs" style="margin-bottom:8px">' + Object.keys(PER).map(function (k) { return '<button class="' + (per === k ? 'on' : '') + '" onclick="CG.per(\'' + k + '\')">' + PER[k] + '</button>'; }).join('') + '</div>';
+    if (per !== 'todo') h += '<div class="cg-nav"><button class="cg-btn2" onclick="CG.perMover(-1)">‹</button><span class="cg-per-t">' + esc(etiquetaPer(per, rg[0], rg[1])) + '</span><button class="cg-btn2" onclick="CG.perMover(1)">›</button></div>';
+    else h += '<div class="cg-per-t" style="margin-bottom:10px">' + esc(etiquetaPer(per, rg[0], rg[1])) + '</div>';
+    if (!ls.length) h += '<div class="cg-vacio">Esta carta todavía no tiene metas diarias. Igual puedes ver cómo vas con tus actividades.</div>';
+    if (!r.dias.length) return h + '<div class="cg-vacio">' + (r.futuros ? 'Este período todavía no empieza: hay ' + r.futuros + ' días con metas por delante.' : 'No hay días con actividades en este período.') + '</div>';
+    h += '<div class="cg-kpis">';
+    ls.forEach(function (i) {
+      var x = r.ind[i.id];
+      if (conMeta(i)) h += kpi(i.nombre, x.hecho + ' <small>de ' + x.meta + '</small>', pctDe(x.hecho, x.meta) + '% de la meta · cumpliste ' + x.ok + ' de ' + x.dias + ' días', pctDe(x.hecho, x.meta), x.hecho >= x.meta ? 'var(--ok)' : 'var(--mo)');
+      else h += kpi(i.nombre, x.hecho + ' <small>' + esc(i.unidad || '') + '</small>', 'en ' + x.dias + ' días', null);
+    });
+    h += kpi('Actividades de la carta', r.hechas + ' <small>de ' + r.tot + '</small>', pctDe(r.hechas, r.tot) + '% hechas · ' + r.completos + ' de ' + r.dias.length + ' días completos', pctDe(r.hechas, r.tot), 'var(--or)');
+    if (r.conMeta) h += kpi('Lo que no se negocia', r.cumplidos + ' <small>de ' + r.conMeta + ' días</small>', pctDe(r.cumplidos, r.conMeta) + '% de los días con todas las metas cumplidas', pctDe(r.cumplidos, r.conMeta), 'var(--ok)');
+    h += '</div>';
+    var ra = racha();
+    if (r.conMeta && ra > 1) h += '<div class="cg-resumen" style="padding:10px 14px">🔥 Llevas <b>' + ra + ' días seguidos</b> cumpliendo lo que no se negocia.</div>';
+    else if (r.conMeta && r.cumplidos === r.conMeta) h += '<div class="cg-resumen" style="padding:10px 14px">🌟 Cumpliste todas tus metas en este período. Esto es evidencia de que sí puedes.</div>';
+    if (r.futuros && per !== 'hoy') h += '<div class="cg-mini" style="margin:-4px 0 10px">Quedan ' + r.futuros + ' días con metas en este período. Se suman a medida que avanzas.</div>';
+    if (per === 'mes' || per === 'todo') {
+      var sem = {};
+      r.dias.forEach(function (f) { (sem[lunes(f)] = sem[lunes(f)] || []).push(f); });
+      h += '<div class="cg-form-t" style="margin:14px 0 6px">Por semana</div><table class="cg-tabla"><thead><tr><th>Semana</th>' + ls.map(function (i) { return '<th>' + esc(i.nombre) + '</th>'; }).join('') + '<th>Actividades</th><th>Lo que no se negocia</th></tr></thead><tbody>';
+      Object.keys(sem).sort().forEach(function (k) {
+        var ds = sem[k], s = calc(ds[0], ds[ds.length - 1]);
+        h += '<tr onclick="CG.verSemana(\'' + k + '\')"><td class="cg-td1"><b>' + corta(ds[0]) + ' → ' + corta(ds[ds.length - 1]) + '</b></td>' +
+          ls.map(function (i) { var x = s.ind[i.id]; return '<td data-l="' + esc(i.nombre) + '">' + x.hecho + (conMeta(i) ? ' / ' + x.meta + ' · ' + pctDe(x.hecho, x.meta) + '%' : '') + '</td>'; }).join('') +
+          '<td data-l="Actividades">' + s.hechas + ' / ' + s.tot + ' · ' + pctDe(s.hechas, s.tot) + '%</td>' +
+          '<td data-l="Lo que no se negocia">' + (s.conMeta ? s.cumplidos + ' de ' + s.conMeta + ' días' : '—') + '</td></tr>';
+      });
+      h += '</tbody></table>';
+    }
+    h += '<div class="cg-form-t" style="margin:14px 0 6px">Día a día</div><div class="cg-mini" style="margin-bottom:6px">Toca un día para abrirlo y anotar tus números.</div>' +
+      '<table class="cg-tabla"><thead><tr><th>Fecha</th><th>Día</th>' + ls.map(function (i) { return '<th>' + esc(i.nombre) + '</th>'; }).join('') + '<th>Actividades</th><th>Lo que no se negocia</th></tr></thead><tbody>' +
+      r.dias.slice().reverse().map(function (f) { return filaInd(f, ls); }).join('') + '</tbody></table>';
+    return h;
+  }
+  function autoMarcar(f, id) {
+    var i = inds().find(function (z) { return z.id === id; });
+    if (!i || !conMeta(i)) return;
+    if (!S.av.auto || typeof S.av.auto !== 'object') S.av.auto = {};
+    var v = cant(f, id) || 0;
+    actsDe(f).filter(function (a) { return a.indicador === id; }).forEach(function (a) {
+      var k = clave(a);
+      if (v >= Number(i.meta)) { if (!S.av.hechas[k]) { S.av.hechas[k] = true; S.av.auto[k] = true; } }
+      else if (S.av.auto[k]) { delete S.av.hechas[k]; delete S.av.auto[k]; }
+    });
+  }
+
   // ── Vista 1 · Mapa ──
   function vMapa() {
     var st = stats(), p = paso(st), pr = S.plan.proyecto || {};
@@ -1943,8 +2104,9 @@ var CG = (function () {
       h += '<div class="cg-act' + (ok ? ' ok' : '') + '"' + (ed() ? ' onclick="CG.actForm(' + i + ')"' : S.edit ? ' onclick="CG.marcar(' + i + ')"' : '') + '>' +
         (ed() ? '<span class="cg-lapiz">✏️</span>' : '') +
         '<span class="cg-check" style="border-color:' + c + ';' + (ok ? 'background:' + c : '') + '">' + (ok ? '✓' : '') + '</span>' +
-        '<span><span class="cg-act-n">' + esc(x.nombre) + '</span><span class="cg-mini">' + x.fecha.split('T')[1] + ' · ' + x.duracion + ' min · ' + esc(x.area) + '</span></span></div>';
+        '<span><span class="cg-act-n">' + esc(x.nombre) + '</span><span class="cg-mini">' + x.fecha.split('T')[1] + ' · ' + x.duracion + ' min · ' + esc(x.area) + metaAct(x, f) + '</span></span></div>';
     });
+    h += bloqueNums(f);
     if (ed()) h += S.fAct === 'nuevo' ? formAct(null) : '<div class="cg-acc"><button class="cg-btn" onclick="CG.actForm(\'nuevo\')">＋ Agregar actividad a este día</button></div>';
     h += bloqueSF();
     var campo = function (k, t) { return '<label class="cg-lbl">' + t + '</label><textarea' + ro + ' onchange="CG.campo(\'' + k + '\',this.value)">' + esc(a[k]) + '</textarea>'; };
@@ -2147,13 +2309,13 @@ var CG = (function () {
 
   function pintar() {
     if (!S.el) return;
-    var tabs = [['mapa', '🗺️ Mapa'], ['dia', '☀️ Día'], ['plan', '📋 Plan diario'], ['cond', '🧩 Condiciones'], ['dec', '💡 Decisiones']];
+    var tabs = [['mapa', '🗺️ Mapa'], ['dia', '☀️ Día'], ['ind', '📊 Indicadores'], ['plan', '📋 Plan diario'], ['cond', '🧩 Condiciones'], ['dec', '💡 Decisiones']];
     var h = '<div class="cg"><div class="cg-titulo">' + esc((S.plan.proyecto || {}).nombre || 'Carta Gantt') + '</div>' +
       (S.pe ? '<div class="cg-acc" style="margin-top:0"><button class="' + (S.modo ? 'cg-btn' : 'cg-btn2') + '" onclick="CG.modo()">' + (S.modo ? '✓ Terminar de modificar' : '✏️ Modificar el plan') + '</button>' +
         (S.modo ? '<span class="cg-mini">Toca una actividad, un día o una etapa para cambiarla.</span>' : '') + '</div>' : '') +
       '<div class="cg-tabs">' +
       tabs.map(function (t) { return '<button class="' + (S.tab === t[0] ? 'on' : '') + '" onclick="CG.tab(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('') + '</div>';
-    h += S.tab === 'mapa' ? vMapa() : S.tab === 'dia' ? vDia() : S.tab === 'plan' ? vPlan() : S.tab === 'cond' ? vCond() : vDec();
+    h += S.tab === 'mapa' ? vMapa() : S.tab === 'dia' ? vDia() : S.tab === 'ind' ? vInd() : S.tab === 'plan' ? vPlan() : S.tab === 'cond' ? vCond() : vDec();
     S.el.innerHTML = h + '</div>';
   }
   function val(id) { var e = document.getElementById('cgf_' + id); return e ? e.value.trim() : ''; }
@@ -2165,7 +2327,7 @@ var CG = (function () {
       S.pe = !!o.planEditable; S.cbp = o.onPlan || null;
       if (o.reiniciar) { S.modo = false; S.fAct = null; S.fEt = null; S.fDia = false; }
       if (!Array.isArray(S.plan.actividades)) S.plan.actividades = [];
-      ['hechas', 'dias'].forEach(function (k) { if (!S.av[k] || typeof S.av[k] !== 'object') S.av[k] = {}; });
+      ['hechas', 'dias', 'cantidades', 'auto'].forEach(function (k) { if (!S.av[k] || typeof S.av[k] !== 'object') S.av[k] = {}; });
       ['condiciones', 'decisiones'].forEach(function (k) { if (!Array.isArray(S.av[k])) S.av[k] = []; });
       if (!S.fecha || o.reiniciar) { S.fecha = hoy(); S.tab = o.tab || 'mapa'; S.form = null; S.semanas = {}; }
       var fs = acts().map(dia).sort();
@@ -2215,6 +2377,11 @@ var CG = (function () {
     irA: function (f) { if (!f) return; S.fecha = f; S.tab = 'dia'; pintar(); if (S.el.scrollIntoView) S.el.scrollIntoView(); },
     mover: function (n) { var d = fecha(S.fecha); d.setDate(d.getDate() + n); S.fecha = iso(d); pintar(); },
     semana: function (k, ab) { S.semanas[k] = ab; pintar(); },
+    per: function (p) { S.iPer = p; S.iRef = p === 'hoy' ? hoy() : S.iRef || hoy(); pintar(); },
+    perMover: function (n) { var d = fecha(S.iRef || hoy()); if (S.iPer === 'mes') { d.setDate(1); d.setMonth(d.getMonth() + n); } else d.setDate(d.getDate() + (S.iPer === 'semana' ? 7 : 1) * n); S.iRef = iso(d); pintar(); },
+    verSemana: function (k) { S.iPer = 'semana'; S.iRef = k; pintar(); },
+    num: function (id, delta) { if (!S.edit || S.fecha > hoy()) return; var c = (S.av.cantidades[S.fecha] = S.av.cantidades[S.fecha] || {}); var v = (Number(c[id]) || 0) + delta; c[id] = v < 0 ? 0 : v; autoMarcar(S.fecha, id); guardar(); pintar(); },
+    numSet: function (id, val) { if (!S.edit || S.fecha > hoy()) return; var c = (S.av.cantidades[S.fecha] = S.av.cantidades[S.fecha] || {}); var v = parseInt(val, 10); if (isNaN(v)) delete c[id]; else c[id] = v < 0 ? 0 : v; autoMarcar(S.fecha, id); guardar(); pintar(); },
     form: function (f) { S.form = f; pintar(); },
     editarCond: function (id) {
       var r = S.av.condiciones.find(function(x){ return x.id === id; });
@@ -2236,6 +2403,7 @@ var CG = (function () {
       if (!S.edit) return;
       var k = clave(todas()[i]);
       if (S.av.hechas[k]) delete S.av.hechas[k]; else S.av.hechas[k] = true;
+      if (S.av.auto) delete S.av.auto[k];
       guardar(); pintar();
     },
     campo: function (k, v) {
@@ -2284,6 +2452,8 @@ var CG = (function () {
         if (!d) { d = { fecha: f }; out.dias.push(d); }
         ['estado', 'avance', 'costo', 'descubri', 'necesito'].forEach(function (k) { if (dv[f][k]) d[k] = dv[f][k]; });
       });
+      var cq = av.cantidades || {};
+      Object.keys(cq).forEach(function (f) { var d = out.dias.find(function (x) { return x.fecha === f; }); if (!d) { d = { fecha: f }; out.dias.push(d); } d.cantidades = cq[f]; });
       ['condiciones', 'decisiones'].forEach(function (t) {
         out[t] = (out[t] || []).concat((av[t] || []).map(function (x) { var c = Object.assign({}, x); delete c.id; return c; }));
       });
